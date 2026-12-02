@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import ssl
 from datetime import date
 
 import pytest
@@ -65,6 +66,19 @@ def _card(secid: str, matdate: str, shortname: str = "Bond") -> dict:
 
 
 # ---- watchlist parsing ----
+
+def test_moex_is_reached_trusting_its_own_root_and_still_checking_the_certificate() -> None:
+    """MOEX's certificate is signed by the Russian Trusted Root CA, which standard trust stores
+    don't carry; the root is trusted for MOEX's connection alone, the one from Gosuslugi."""
+    der = ssl.PEM_cert_to_DER_cert(bc.ROOT_CA.read_text())
+    assert hashlib.sha256(der).hexdigest().upper() == (
+        "D26D2D0231B7C39F92CC738512BA54103519E4405D68B5BD703E9788CA8ECF31")
+    ctx = bc.Connection()._context
+    assert ctx is bc.tls()
+    assert ctx.verify_mode is ssl.CERT_REQUIRED and ctx.check_hostname
+    roots = [dict(rdn[0] for rdn in c["subject"]).get("commonName") for c in ctx.get_ca_certs()]
+    assert "Russian Trusted Root CA" in roots
+
 
 def test_parse_csv_with_names_and_quoted_commas() -> None:
     items = bc.parse_watchlist(

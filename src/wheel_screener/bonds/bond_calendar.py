@@ -41,6 +41,7 @@ import http.client
 import io
 import json
 import re
+import ssl
 import threading
 import time
 from collections import defaultdict
@@ -374,10 +375,24 @@ def format_watchlist(items: list[dict]) -> str:
 
 _local = threading.local()   # each thread keeps its own persistent connection to MOEX
 
+# MOEX's certificate is signed by the Russian Trusted Root CA, the Ministry of Digital
+# Development's, which standard trust stores don't carry — so every request failed with
+# CERTIFICATE_VERIFY_FAILED. The root (from gu-st.ru, the official Gosuslugi download; SHA-256
+# D2:6D:2D:02:…:CA:8E:CF:31, the one MOEX sends) is trusted here for MOEX alone; every other
+# connection keeps the standard store, and the certificate is still checked, never skipped.
+ROOT_CA = Path(__file__).with_name("russian_trusted_root_ca.pem")
+
+
+@lru_cache(maxsize=1)
+def tls() -> ssl.SSLContext:
+    ctx = ssl.create_default_context()
+    ctx.load_verify_locations(cafile=ROOT_CA)
+    return ctx
+
 
 class Connection(http.client.HTTPSConnection):
     def __init__(self):
-        super().__init__(ISS_HOST, timeout=CONNECT_TIMEOUT)
+        super().__init__(ISS_HOST, timeout=CONNECT_TIMEOUT, context=tls())
 
     def connect(self):
         super().connect()                 # TCP and TLS — with the short timeout,
